@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="th" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR SCIENCE GAME: นักจำแนกสิ่งมีชีวิตมหัศจรรย์</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- MediaPipe Face Mesh & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            touch-action: none;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+        .glass-card {
+            background: rgba(20, 20, 35, 0.85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
+        }
+        .animate-float {
+            animation: float 3s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="h-full bg-slate-950 text-white overflow-hidden flex flex-col">
+
+    <!-- Header / Navbar HUD -->
+    <header class="absolute top-0 left-0 w-full z-30 p-4 flex justify-between items-center pointer-events-none">
+        <div class="glass-panel px-4 py-2 rounded-2xl flex items-center space-x-3 pointer-events-auto shadow-lg">
+            <span class="text-2xl">🌱</span>
+            <div>
+                <h1 class="text-sm font-bold bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">AR SCIENCE GAME</h1>
+                <p class="text-xs text-slate-300">ว 1.3 ป.4/1 จำแนกสิ่งมีชีวิต (5 ด่าน x 5 ข้อ)</p>
+            </div>
+        </div>
+
+        <div class="flex space-x-2 pointer-events-auto items-center">
+            <button id="btn-toggle-audio" class="glass-panel px-3 py-1.5 rounded-xl text-xs hover:bg-white/25 transition active:scale-95 cursor-pointer font-medium flex items-center space-x-1">
+                <span id="audio-icon">🎵</span>
+                <span id="audio-text">ปิด/เปิดเพลง</span>
+            </button>
+            <div class="glass-panel px-3 py-1.5 rounded-xl text-xs flex items-center space-x-1">
+                <span class="text-slate-400">FPS:</span>
+                <span id="fps-display" class="font-mono text-emerald-400 font-bold">--</span>
+            </div>
+            <div class="glass-panel px-3 py-1.5 rounded-xl text-xs flex items-center space-x-1">
+                <span class="text-slate-400">Mode:</span>
+                <span id="mode-display" class="font-semibold text-amber-400">กำลังโหลด...</span>
+            </div>
+            <button id="btn-toggle-input" class="glass-panel px-3 py-1.5 rounded-xl text-xs hover:bg-white/25 transition active:scale-95 cursor-pointer font-medium">
+                🔀 สลับโหมด
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Game Container / AR Canvas Viewport -->
+    <main class="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden bg-slate-900">
+        <!-- Hidden Video Element for MediaPipe -->
+        <video id="webcam" class="absolute inset-0 w-full h-full object-cover -scale-x-100 opacity-65 pointer-events-none" playsinline></video>
+        
+        <!-- AR Interactive Canvas Overlay -->
+        <canvas id="ar-canvas" class="absolute inset-0 w-full h-full z-10 cursor-crosshair"></canvas>
+
+        <!-- Interactive Gaze / Mouse Cursor -->
+        <div id="gaze-cursor" class="absolute z-20 w-10 h-10 -ml-5 -mt-5 rounded-full border-2 border-cyan-400 bg-cyan-400/20 pointer-events-none flex items-center justify-center transition-transform duration-75">
+            <div class="w-2 h-2 bg-cyan-300 rounded-full animate-ping"></div>
+        </div>
+
+        <!-- Start Menu Modal with How-to-Play Instructions -->
+        <div id="modal-start" class="absolute inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+            <div class="glass-card max-w-lg w-full p-6 sm:p-8 rounded-3xl text-center shadow-2xl border border-white/10 my-auto">
+                <div class="text-5xl mb-3">🌿🔬🐾</div>
+                <h2 class="text-2xl font-bold text-white mb-2">AR SCIENCE GAME</h2>
+                <p class="text-cyan-300 text-xs font-medium mb-4">เกม AR เพื่อการเรียนรู้วิทยาศาสตร์: การจำแนกสิ่งมีชีวิต</p>
+                
+                <!-- How to Play Box -->
+                <div class="bg-slate-900/80 p-4 rounded-2xl mb-6 text-left text-xs text-slate-200 space-y-2 border border-white/10">
+                    <p class="font-semibold text-amber-400 text-sm mb-1">🎮 วิธีการเล่นเกม:</p>
+                    <p>1. <b>เลือกโหมดควบคุม:</b> ระบบเปิดกล้องใช้ <b>Eye Tracking (ดวงตาและกระพริบตา)</b> อัตโนมัติ หรือสามารถคลิกสลับปุ่ม <i>"สลับโหมด"</i> เป็นเมาส์/สัมผัสได้</p>
+                    <p>2. <b>อ่านบทเรียน:</b> ก่อนเริ่มเล่นแต่ละด่าน จะมีเนื้อหาความรู้วิทยาศาสตร์ให้อ่านเพื่อเสริมความเข้าใจ</p>
+                    <p>3. <b>การตอบคำถาม:</b> เมื่อเห็นชื่อสิ่งมีชีวิต ให้มองเป้าเล็งไปที่ช่องคำตอบที่ถูกต้อง (กลุ่มพืช, กลุ่มสัตว์, หรือไม่ใช่พืชและสัตว์) แล้วกระพริบตาหรือคลิกเลือก</p>
+                    <p>4. <b>กติกาสำคัญ:</b> แต่ละข้อมีเวลา 30 วินาที <u>ตอบผิดแล้วไม่สามารถแก้ไขได้</u> ระบบจะแสดงเฉลยอัตโนมัติ 4 วินาทีแล้วไปข้อถัดไปทันที</p>
+                </div>
+
+                <button id="btn-start-intro" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-white font-bold rounded-2xl shadow-lg shadow-cyan-500/30 transition transform active:scale-95 cursor-pointer text-lg">
+                    🚀 เริ่มต้นเข้าสู่บทเรียน
+                </button>
+            </div>
+        </div>
+
+        <!-- Level Briefing / Rules Modal (Before Each Level) -->
+        <div id="modal-briefing" class="absolute inset-0 z-40 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 hidden">
+            <div class="glass-card max-w-lg w-full p-8 rounded-3xl text-center shadow-2xl border border-cyan-500/30">
+                <div id="briefing-icon" class="text-6xl mb-3">📖</div>
+                <span id="briefing-level-tag" class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 mb-2">ด่านที่ 1</span>
+                <h3 id="briefing-title" class="text-2xl font-bold text-white mb-3">ชื่อด่าน</h3>
+                <div class="bg-slate-900/80 p-4 rounded-2xl mb-6 text-left text-xs text-slate-200 space-y-3 border border-white/10">
+                    <p class="font-semibold text-amber-400 text-sm">💡 บทเรียนและสาระสำคัญก่อนเริ่มเล่น:</p>
+                    <p id="briefing-rule" class="leading-relaxed text-slate-300 text-sm">เนื้อหาความรู้...</p>
+                    <div class="pt-2 border-t border-white/10 flex justify-between text-cyan-300 font-semibold">
+                        <span>📊 จำนวน: 5 ข้อ</span>
+                        <span>⏱️ เวลา: 30 วินาที/ข้อ</span>
+                    </div>
+                    <p class="text-rose-400 font-semibold text-center pt-1">⚠️ ตอบแล้วไม่สามารถแก้ไขได้ (เฉลยแสดงอัตโนมัติ 4 วินาที)</p>
+                </div>
+                <button id="btn-start-level" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-white font-bold rounded-2xl shadow-lg transition active:scale-95 cursor-pointer text-lg">
+                    🎯 เริ่มลุยด่านนี้กันเลย!
+                </button>
+            </div>
+        </div>
+
+        <!-- HUD Game Status (Score & Stage) -->
+        <div id="game-hud" class="absolute top-20 left-4 right-4 z-20 flex justify-between items-center pointer-events-none hidden">
+            <div class="glass-panel px-4 py-2 rounded-2xl flex items-center space-x-4">
+                <div>
+                    <span class="text-xs text-slate-400 block">ด่าน / ข้อ</span>
+                    <span id="hud-stage" class="text-lg font-bold text-cyan-400">D1 - ข้อ 1/5</span>
+                </div>
+                <div class="h-6 w-px bg-white/20"></div>
+                <div>
+                    <span class="text-xs text-slate-400 block">คะแนนรวม</span>
+                    <span id="hud-score" class="text-lg font-bold text-emerald-400">0</span>
+                </div>
+                <div class="h-6 w-px bg-white/20"></div>
+                <div>
+                    <span class="text-xs text-slate-400 block">คอมโบ</span>
+                    <span id="hud-combo" class="text-lg font-bold text-amber-400">x1</span>
+                </div>
+            </div>
+            <div class="glass-panel px-4 py-2 rounded-2xl text-right">
+                <span class="text-xs text-slate-400 block">เวลาที่เหลือ</span>
+                <span id="hud-timer" class="text-lg font-mono font-bold text-rose-400">30s</span>
+            </div>
+        </div>
+
+        <!-- Question Card & Target Interactive Zones Container -->
+        <div id="game-arena" class="absolute inset-0 z-20 flex flex-col justify-between p-6 pointer-events-none hidden pt-24 pb-8">
+            <div class="glass-card max-w-xl mx-auto w-full p-5 rounded-2xl text-center shadow-xl border border-white/20 pointer-events-auto transform transition-all">
+                <span id="q-category-tag" class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 mb-2">คำถามวิทย์</span>
+                <h3 id="q-title" class="text-xl font-bold text-white mb-1">กำลังโหลดเป้าหมาย...</h3>
+                <p id="q-hint" class="text-xs text-slate-300 italic">คำใบ้: กำลังเตรียมข้อมูล...</p>
+            </div>
+
+            <div id="options-container" class="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-4xl mx-auto w-full pointer-events-auto">
+                <!-- Dynamically injected options -->
+            </div>
+        </div>
+
+        <!-- Feedback Overlay (Correct / Incorrect Modal - Auto 4s close) -->
+        <div id="feedback-overlay" class="absolute inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 hidden">
+            <div id="feedback-card" class="glass-card max-w-sm w-full p-6 rounded-3xl text-center shadow-2xl border">
+                <div id="feedback-icon" class="text-6xl mb-3 animate-bounce">🎉</div>
+                <h4 id="feedback-title" class="text-2xl font-bold text-white mb-2">ผลการตอบ</h4>
+                <p id="feedback-desc" class="text-sm text-slate-300 mb-4">คำอธิบาย...</p>
+                <div class="text-xs text-cyan-300 font-semibold animate-pulse">⏳ แสดงเฉลยอัตโนมัติ (ไปข้อถัดไปใน 4 วินาที)...</div>
+            </div>
+        </div>
+
+        <!-- End Game Summary Modal (Showing Stage Names) -->
+        <div id="modal-gameover" class="absolute inset-0 z-50 bg-slate-950/90 backdrop-blur-lg flex items-center justify-center p-4 hidden overflow-y-auto">
+            <div class="glass-card max-w-xl w-full p-6 sm:p-8 rounded-3xl text-center shadow-2xl border border-white/10 my-auto">
+                <div class="text-5xl mb-2">🏆</div>
+                <h2 class="text-2xl font-bold text-white mb-1">สรุปผลการทดสอบ AR SCIENCE GAME</h2>
+                <p class="text-slate-300 text-xs mb-4">ผลการจำแนกสิ่งมีชีวิต 25 ชนิดไม่ซ้ำกัน ทั้ง 5 ด่าน</p>
+                
+                <div class="bg-slate-900/70 p-4 rounded-2xl mb-4 space-y-2 text-left border border-white/5 max-h-56 overflow-y-auto">
+                    <p class="text-xs font-semibold text-cyan-400 mb-2">📋 ผลคะแนนแยกตามชื่อด่าน:</p>
+                    <div id="summary-stages-list" class="space-y-2 text-xs">
+                        <!-- Injected via JS with full stage names -->
+                    </div>
+                </div>
+
+                <div class="bg-slate-900/80 p-4 rounded-2xl mb-6 space-y-2 text-center border border-white/10">
+                    <div class="flex justify-between items-center text-sm px-2">
+                        <span class="text-slate-400">คะแนนรวมทั้งหมด:</span>
+                        <span id="final-score" class="font-bold text-emerald-400 text-xl">0 / 2500</span>
+                    </div>
+                    <div class="flex justify-between items-center text-sm px-2">
+                        <span class="text-slate-400">ดาวรางวัลที่ได้รับ:</span>
+                        <span id="final-stars" class="text-amber-400 text-xl">⭐⭐⭐</span>
+                    </div>
+                    <div class="flex justify-between items-center text-sm px-2">
+                        <span class="text-slate-400">ระดับความสำเร็จ:</span>
+                        <span id="final-badge" class="font-semibold text-cyan-300">นักวิทยาศาสตร์อัจฉริยะ</span>
+                    </div>
+                </div>
+
+                <button id="btn-restart-game" class="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-white font-bold rounded-2xl shadow-lg transition active:scale-95 cursor-pointer text-base">
+                    🔄 เล่นใหม่อีกครั้งเพื่อทบทวนความรู้
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- JavaScript Engine -->
+    <script>
+        /**
+         * ข้อมูลเกม 5 ด่าน เลเวลละ 5 ข้อ รวม 25 ชนิด (เรียงจากง่ายไปยาก ไม่ซ้ำกัน)
+         */
+        const levelsData = [
+            {
+                level: 1,
+                name: "ด่านที่ 1: สิ่งมีชีวิตรอบตัวที่เข้าใจง่าย (ง่ายมาก)",
+                rule: "ยินดีต้อนรับสู่วิทยาศาสตร์พื้นฐาน! สิ่งมีชีวิตรอบตัวเราแบ่งเป็น 3 กลุ่มใหญ่ ได้แก่ 'กลุ่มพืช' (สร้างอาหารเองได้ผ่านการสังเคราะห์ด้วยแสง เคลื่อนที่ไม่ได้), 'กลุ่มสัตว์' (สร้างอาหารเองไม่ได้ ต้องกินสิ่งมีชีวิตอื่น และเคลื่อนที่ได้), และ 'กลุ่มที่ไม่ใช่พืชและสัตว์' (เช่น เห็ด รา ช่วยย่อยสลาย). ในด่านนี้เด็ก ๆ จะได้ฝึกจำแนกสิ่งมีชีวิตที่คุ้นเคยและเห็นได้ชัดเจนที่สุดครับ",
+                questions: [
+                    { targetName: "ต้นมะม่วง", category: "plant", categoryName: "กลุ่มพืช", icon: "🥭", hint: "พืชมีดอกขนาดใหญ่ ให้ผลผลิตกินได้", fact: "ต้นมะม่วงสร้างอาหารเองได้ทางใบผ่านแสงอาทิตย์" },
+                    { targetName: "สุนัข", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐶", hint: "สัตว์เลี้ยงสี่ขา วิ่งเล่นและเห่าได้", fact: "สุนัขเป็นสัตว์เลี้ยงลูกด้วยนมในกลุ่มสัตว์" },
+                    { targetName: "แมวเหมียว", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐱", hint: "สัตว์เลี้ยงน่ารักร้องเหมียว ๆ", fact: "แมวเป็นสัตว์กินเนื้อเคลื่อนที่ได้เอง" },
+                    { targetName: "ต้นทานตะวัน", category: "plant", categoryName: "กลุ่มพืช", icon: "🌻", hint: "พืชดอกสีเหลืองสดใส", fact: "ทานตะวันสังเคราะห์ด้วยแสงเพื่อสร้างอาหาร" },
+                    { targetName: "ไก่บ้าน", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐔", hint: "สัตว์ปีกมีขน ออกลูกเป็นไข่", fact: "ไก่เป็นสัตว์มีกระดูกสันหลังในกลุ่มสัตว์ปีก" }
+                ]
+            },
+            {
+                level: 2,
+                name: "ด่านที่ 2: พืชผักสวนครัวและสัตว์เลี้ยงใกล้ตัว (ง่าย)",
+                rule: "ยอดเยี่ยมมาก! ด่านนี้เราจะขยับมาเรียนรู้พืชผักสวนครัวที่เราทานกันทุกวันและสัตว์เลี้ยงในฟาร์ม โดยให้สังเกตว่าพืชผักทุกชนิดมีสีเขียวและสร้างอาหารได้เอง ส่วนสัตว์ต้องอาศัยการกินอาหารอื่นเพื่อการเจริญเติบโต",
+                questions: [
+                    { targetName: "ต้นกุหลาบ", category: "plant", categoryName: "กลุ่มพืช", icon: "🌹", hint: "พืชดอกมีหนามสวยงาม", fact: "กุหลาบจัดเป็นพืชดอกสร้างอาหารเองได้" },
+                    { targetName: "ช้างไทย", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐘", hint: "สัตว์บกตัวใหญ่มีงวงและงา", fact: "ช้างเป็นสัตว์กินพืชขนาดใหญ่" },
+                    { targetName: "ผักกาดขาว", category: "plant", categoryName: "กลุ่มพืช", icon: "🥬", hint: "พืชผักสวนครัวสีเขียวอ่อน", fact: "ผักกาดขาวสังเคราะห์ด้วยแสงสะสมอาหารที่ใบ" },
+                    { targetName: "ปลาทอง", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐠", hint: "สัตว์น้ำตัวเล็กสีส้มสวยงาม", fact: "ปลาทองเป็นสัตว์น้ำหายใจด้วยเหงือก" },
+                    { targetName: "ต้นมะพร้าว", category: "plant", categoryName: "กลุ่มพืช", icon: "🥥", hint: "พืชลำต้นสูงมีผลกินได้", fact: "มะพร้าวเป็นพืชใบเลี้ยงเดี่ยวสร้างอาหารเองได้" }
+                ]
+            },
+            {
+                level: 3,
+                name: "ด่านที่ 3: อาณาจักรเห็ดราและพืชไร้ดอก (ปานกลาง)",
+                rule: "มาทำความรู้จักกลุ่มที่ 3 กัน! 'กลุ่มที่ไม่ใช่พืชและสัตว์' เช่น เห็ดและรา สิ่งมีชีวิตเหล่านี้ไม่มีสีเขียว สร้างอาหารเองไม่ได้ แต่ช่วยย่อยสลายซากพืชซากสัตว์ นอกจากนี้ยังมีพืชไร้ดอกอย่างเฟิร์นที่ขยายพันธุ์ด้วยสปอร์ ลองสังเกตให้ดีนะ",
+                questions: [
+                    { targetName: "เห็ดโคน", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🍄", hint: "งอกขึ้นตามดิน ไม่มีสีเขียว", fact: "เห็ดจัดอยู่ในอาณาจักรเห็ดราย่อยสลายซากอินทรีย์" },
+                    { targetName: "ราขนมปัง", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🍞", hint: "จุดสีดำขึ้นบนขนมปังเก่า", fact: "ราขนมปังเป็นเชื้อราสร้างสปอร์ย่อยสลายแป้ง" },
+                    { targetName: "ต้นเฟิร์น", category: "plant", categoryName: "กลุ่มพืช", icon: "🌿", hint: "พืชไร้ดอกมีใบสวยงามชอบที่ชื้น", fact: "เฟิร์นไม่มีดอกแต่สร้างอาหารเองได้ด้วยแสง" },
+                    { targetName: "กุ้งแม่น้ำ", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🦐", hint: "สัตว์น้ำมีเปลือกแข็งและมีก้าม", fact: "กุ้งจัดเป็นสัตว์ไม่มีกระดูกสันหลังกลุ่มสัตว์ขาปล้อง" },
+                    { targetName: "ยีสต์ทำขนมปัง", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🦠", hint: "จุลินทรีย์จิ๋วทำให้แป้งขนมปังฟู", fact: "ยีสต์เป็นจุลินทรีย์จำพวกราเซลล์เดียว" }
+                ]
+            },
+            {
+                level: 4,
+                name: "ด่านที่ 4: พืชชื้นแฉะ สัตว์สะเทินน้ำ และแบคทีเรีย (ยากขึ้น)",
+                rule: "เข้มข้นขึ้นอีกนิด! ด่านนี้รวบรวมพืชขนาดเล็กที่ชอบความชื้น (เช่น มอสส์) สัตว์สะเทินน้ำสะเทินบก (เช่น กบ) และแบคทีเรียจิ๋ว ซึ่งสิ่งมีชีวิตเหล่านี้มีโครงสร้างเฉพาะตัวที่เด็ก ๆ ต้องใช้หลักวิทยาศาสตร์ช่วยวิเคราะห์",
+                questions: [
+                    { targetName: "ต้นสน", category: "plant", categoryName: "กลุ่มพืช", icon: "🌲", hint: "พืชใบเป็นเข็ม ไม่มีดอก", fact: "สนเป็นพืชเมล็ดเปลือยสร้างอาหารเองได้" },
+                    { targetName: "ต้นมอสส์", category: "plant", categoryName: "กลุ่มพืช", icon: "☘️", hint: "พืชสีเขียวขนาดเล็กขึ้นตามกำแพงชื้น ๆ", fact: "มอสส์เป็นพืชชั้นต่ำไม่มีรากแท้แต่สังเคราะห์แสงได้" },
+                    { targetName: "แบคทีเรียแลคโตบาซิลลัส", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🧫", hint: "จุลินทรีย์ในนมเปรี้ยวช่วยย่อยอาหาร", fact: "แบคทีเรียไม่มีนิวเคลียสแท้จริงไม่ใช่พืชและสัตว์" },
+                    { targetName: "กบนา", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐸", hint: "สัตว์กระโดดได้ร้องอ๊บ ๆ อยู่ริมน้ำ", fact: "กบเป็นสัตว์สะเทินน้ำสะเทินบกมีกระดูกสันหลัง" },
+                    { targetName: "เห็ดฟาง", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🍄", hint: "เห็ดที่นิยมนำมาต้มยำทำแกง", fact: "เห็ดฟางเป็นเชื้อราชนิดหนึ่งไม่มีสารคลอโรฟิลล์" }
+                ]
+            },
+            {
+                level: 5,
+                name: "ด่านที่ 5: ปรมาจารย์สิ่งมีชีวิตชวนสับสนและจำแนกยาก (ยากที่สุด)",
+                rule: "บททดสอบปราบเซียนขั้นสุดท้าย! รวมสิ่งมีชีวิตที่อ่านแล้วชวนสับสนและมักจำแนกผิดบ่อย เช่น 'ปะการัง' (หลายคนเข้าใจผิดว่าเป็นพืชหรือหินแต่แท้จริงคือสัตว์), 'ไลเคน', 'พารามีเซียม' รวมถึงพืชกินแมลงและวาฬยักษ์ ใช้ความรู้ทั้งหมดพิสูจน์ตัวเองกันเลย!",
+                questions: [
+                    { targetName: "ปะการัง", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🪸", hint: "อาศัยในทะเลรูปร่างเหมือนพืชแต่สร้างหินปูน", fact: "ปะการังแท้จริงแล้วคือสัตว์ทะเลไม่มีกระดูกสันหลัง" },
+                    { targetName: "ไลเคน", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🟢", hint: "คราบเขียวเทาเกาะตามเปลือกไม้เกิดจากรากับสาหร่าย", fact: "ไลเคนเป็นการอยู่ร่วมกันของราและสาหร่าย" },
+                    { targetName: "ต้นหม้อข้าวหม้อแกงลิง", category: "plant", categoryName: "กลุ่มพืช", icon: "🪴", hint: "พืชจับแมลงกินเป็นอาหารเสริมแร่ธาตุ", fact: "ถึงจะกินแมลงแต่ยังจัดเป็นพืชเพราะสร้างอาหารเองได้ทางใบ" },
+                    { targetName: "พารามีเซียม", category: "other", categoryName: "ไม่ใช่พืชและสัตว์", icon: "🦠", hint: "สัตว์เซลล์เดียวรูปทรงคล้ายรองเท้าแตะในน้ำ", fact: "พารามีเซียมเป็นจุลินทรีย์เซลล์เดียวไม่ใช่สัตว์ชั้นสูง" },
+                    { targetName: "วาฬบลูดูง", category: "animal", categoryName: "กลุ่มสัตว์", icon: "🐋", hint: "สัตว์ยักษ์ใหญ่ใจดีในมหาสมุทรหายใจด้วยปอด", fact: "วาฬไม่ใช่ปลาแต่เป็นสัตว์เลี้ยงลูกด้วยนมในกลุ่มสัตว์" }
+                ]
+            }
+        ];
+
+        const categoryOptions = [
+            { key: "plant", name: "กลุ่มพืช", icon: "🌻", color: "from-emerald-600/80 to-emerald-800/80 border-emerald-400" },
+            { key: "animal", name: "กลุ่มสัตว์", icon: "🐅", color: "from-amber-600/80 to-amber-800/80 border-amber-400" },
+            { key: "other", name: "ไม่ใช่พืชและสัตว์", icon: "🍄", color: "from-purple-600/80 to-purple-800/80 border-purple-400" }
+        ];
+
+        // Global State
+        let gameState = {
+            currentLevelIndex: 0,
+            currentQuestionIndex: 0,
+            score: 0,
+            combo: 1,
+            timer: 30,
+            timerInterval: null,
+            autoAdvanceTimeout: null,
+            isGameRunning: false,
+            inputMode: 'eye',
+            faceMeshLoaded: false,
+            cursorX: window.innerWidth / 2,
+            cursorY: window.innerHeight / 2,
+            targetRects: [],
+            hoverStartTime: null,
+            requiredDwellTime: 1200,
+            isBlinking: false,
+            lastBlinkTime: 0,
+            resultsLog: [],
+            bgmPlaying: false,
+            bgmInterval: null
+        };
+
+        // DOM References
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('ar-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const gazeCursor = document.getElementById('gaze-cursor');
+        const fpsDisplay = document.getElementById('fps-display');
+        const modeDisplay = document.getElementById('mode-display');
+        const btnToggleInput = document.getElementById('btn-toggle-input');
+        const btnToggleAudio = document.getElementById('btn-toggle-audio');
+        const audioIcon = document.getElementById('audio-icon');
+        const audioText = document.getElementById('audio-text');
+        const modalStart = document.getElementById('modal-start');
+        const btnStartIntro = document.getElementById('btn-start-intro');
+        const modalBriefing = document.getElementById('modal-briefing');
+        const briefingIcon = document.getElementById('briefing-icon');
+        const briefingLevelTag = document.getElementById('briefing-level-tag');
+        const briefingTitle = document.getElementById('briefing-title');
+        const briefingRule = document.getElementById('briefing-rule');
+        const btnStartLevel = document.getElementById('btn-start-level');
+        const gameHud = document.getElementById('game-hud');
+        const gameArena = document.getElementById('game-arena');
+        const hudStage = document.getElementById('hud-stage');
+        const hudScore = document.getElementById('hud-score');
+        const hudCombo = document.getElementById('hud-combo');
+        const hudTimer = document.getElementById('hud-timer');
+        const qTitle = document.getElementById('q-title');
+        const qHint = document.getElementById('q-hint');
+        const optionsContainer = document.getElementById('options-container');
+        const feedbackOverlay = document.getElementById('feedback-overlay');
+        const feedbackIcon = document.getElementById('feedback-icon');
+        const feedbackTitle = document.getElementById('feedback-title');
+        const feedbackDesc = document.getElementById('feedback-desc');
+        const modalGameOver = document.getElementById('modal-gameover');
+        const summaryStagesList = document.getElementById('summary-stages-list');
+        const finalScore = document.getElementById('final-score');
+        const finalStars = document.getElementById('final-stars');
+        const finalBadge = document.getElementById('final-badge');
+        const btnRestartGame = document.getElementById('btn-restart-game');
+
+        function resizeCanvas() {
+            canvasElement.width = window.innerWidth;
+            canvasElement.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Audio Generator & BGM Engine
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (!audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'correct') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.15);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+            } else if (type === 'select') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, now);
+                osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.1);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.15);
+                osc.start(now); osc.stop(now + 0.15);
+            }
+        }
+
+        // Background Music (BGM) Sequencer
+        const bgmNotes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63];
+        let bgmNoteIndex = 0;
+
+        function playBgmNote() {
+            if (!gameState.bgmPlaying || !audioCtx) return;
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(bgmNotes[bgmNoteIndex], now);
+            gain.gain.setValueAtTime(0.03, now);
+            gain.gain.linearRampToValueAtTime(0.001, now + 0.4);
+
+            osc.start(now);
+            osc.stop(now + 0.4);
+
+            bgmNoteIndex = (bgmNoteIndex + 1) % bgmNotes.length;
+        }
+
+        function startBgm() {
+            if (gameState.bgmPlaying) return;
+            gameState.bgmPlaying = true;
+            audioIcon.innerText = "🔊";
+            audioText.innerText = "ปิดเพลง";
+            clearInterval(gameState.bgmInterval);
+            gameState.bgmInterval = setInterval(playBgmNote, 500);
+        }
+
+        function stopBgm() {
+            gameState.bgmPlaying = false;
+            audioIcon.innerText = "🔇";
+            audioText.innerText = "เปิดเพลง";
+            clearInterval(gameState.bgmInterval);
+        }
+
+        btnToggleAudio.addEventListener('click', () => {
+            if (gameState.bgmPlaying) {
+                stopBgm();
+            } else {
+                startBgm();
+                playSound('select');
+            }
+        });
+
+        btnToggleInput.addEventListener('click', () => {
+            playSound('select');
+            if (gameState.inputMode === 'eye') {
+                gameState.inputMode = 'mouse';
+                modeDisplay.innerText = "โหมด: เมาส์/สัมผัส";
+                modeDisplay.className = "font-semibold text-cyan-400";
+            } else {
+                gameState.inputMode = 'eye';
+                modeDisplay.innerText = gameState.faceMeshLoaded ? "โหมด: ตา (AR)" : "กำลังเชื่อมต่อ...";
+                modeDisplay.className = "font-semibold text-emerald-400";
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (gameState.inputMode === 'mouse') {
+                gameState.cursorX = e.clientX;
+                gameState.cursorY = e.clientY;
+                updateCursorPosition();
+                checkTargetHover();
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 0) {
+                gameState.cursorX = e.touches[0].clientX;
+                gameState.cursorY = e.touches[0].clientY;
+                updateCursorPosition();
+                checkTargetHover();
+            }
+        }, { passive: true });
+
+        function updateCursorPosition() {
+            gazeCursor.style.left = `${gameState.cursorX}px`;
+            gazeCursor.style.top = `${gameState.cursorY}px`;
+        }
+
+        // MediaPipe Setup
+        let lastFrameTime = performance.now();
+        let frameCount = 0;
+
+        function initMediaPipe() {
+            const faceMesh = new FaceMesh({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+            });
+            faceMesh.setOptions({
+                maxNumFaces: 1, refineLandmarks: true,
+                minDetectionConfidence: 0.5, minTrackingConfidence: 0.5
+            });
+            faceMesh.onResults(onFaceMeshResults);
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => { await faceMesh.send({ image: videoElement }); },
+                width: 640, height: 480
+            });
+            camera.start().then(() => {
+                gameState.faceMeshLoaded = true;
+                if (gameState.inputMode === 'eye') {
+                    modeDisplay.innerText = "โหมด: ตา (AR)";
+                    modeDisplay.className = "font-semibold text-emerald-400";
+                }
+            }).catch(() => {
+                gameState.inputMode = 'mouse';
+                modeDisplay.innerText = "โหมด: เมาส์ (Fallback)";
+                modeDisplay.className = "font-semibold text-amber-400";
+            });
+        }
+
+        function calculateEAR(eyeLandmarks, landmarks) {
+            const p1 = landmarks[eyeLandmarks[0]];
+            const p2 = landmarks[eyeLandmarks[1]];
+            const p3 = landmarks[eyeLandmarks[2]];
+            const p4 = landmarks[eyeLandmarks[3]];
+            const p5 = landmarks[eyeLandmarks[4]];
+            const p6 = landmarks[eyeLandmarks[5]];
+            const dist1 = Math.sqrt(Math.pow(p2.x - p6.x, 2) + Math.pow(p2.y - p6.y, 2));
+            const dist2 = Math.sqrt(Math.pow(p3.x - p5.x, 2) + Math.pow(p3.y - p5.y, 2));
+            const dist3 = Math.sqrt(Math.pow(p1.x - p4.x, 2) + Math.pow(p1.y - p4.y, 2));
+            return (dist1 + dist2) / (2.0 * dist3);
+        }
+
+        function onFaceMeshResults(results) {
+            const now = performance.now();
+            frameCount++;
+            if (now - lastFrameTime >= 1000) {
+                fpsDisplay.innerText = Math.round((frameCount * 1000) / (now - lastFrameTime));
+                frameCount = 0; lastFrameTime = now;
+            }
+
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) return;
+            const landmarks = results.multiFaceLandmarks[0];
+
+            if (gameState.inputMode === 'eye') {
+                const leftEyeCenter = landmarks[468] || landmarks[159];
+                if (leftEyeCenter) {
+                    const targetX = (1.0 - leftEyeCenter.x) * window.innerWidth;
+                    const targetY = leftEyeCenter.y * window.innerHeight;
+                    gameState.cursorX += (targetX - gameState.cursorX) * 0.25;
+                    gameState.cursorY += (targetY - gameState.cursorY) * 0.25;
+                    updateCursorPosition();
+                    checkTargetHover();
+                }
+
+                const leftEAR = calculateEAR([33, 160, 158, 133, 153, 144], landmarks);
+                const rightEAR = calculateEAR([362, 385, 387, 263, 373, 380], landmarks);
+                const avgEAR = (leftEAR + rightEAR) / 2.0;
+
+                const currentTime = Date.now();
+                if (avgEAR < 0.20) {
+                    if (!gameState.isBlinking && (currentTime - gameState.lastBlinkTime > 800)) {
+                        gameState.isBlinking = true;
+                        gameState.lastBlinkTime = currentTime;
+                        triggerSelectionAtCursor();
+                    }
+                } else {
+                    gameState.isBlinking = false;
+                }
+            }
+        }
+
+        function updateTargetRects() {
+            gameState.targetRects = [];
+            document.querySelectorAll('.option-btn').forEach(btn => {
+                gameState.targetRects.push({
+                    rect: btn.getBoundingClientRect(),
+                    category: btn.getAttribute('data-category'),
+                    element: btn
+                });
+            });
+        }
+
+        function checkTargetHover() {
+            if (!gameState.isGameRunning) return;
+            let hovered = false;
+            gameState.targetRects.forEach(item => {
+                const { rect, category, element } = item;
+                if (gameState.cursorX >= rect.left && gameState.cursorX <= rect.right &&
+                    gameState.cursorY >= rect.top && gameState.cursorY <= rect.bottom) {
+                    hovered = true;
+                    element.classList.add('scale-105', 'ring-4', 'ring-cyan-400');
+                    if (!gameState.hoverStartTime) {
+                        gameState.hoverStartTime = Date.now();
+                    } else if (Date.now() - gameState.hoverStartTime >= gameState.requiredDwellTime) {
+                        gameState.hoverStartTime = null;
+                        handleAnswerSelection(category);
+                    }
+                } else {
+                    element.classList.remove('scale-105', 'ring-4', 'ring-cyan-400');
+                }
+            });
+            if (!hovered) gameState.hoverStartTime = null;
+        }
+
+        function triggerSelectionAtCursor() {
+            if (!gameState.isGameRunning) return;
+            gameState.targetRects.forEach(item => {
+                const { rect, category } = item;
+                if (gameState.cursorX >= rect.left && gameState.cursorX <= rect.right &&
+                    gameState.cursorY >= rect.top && gameState.cursorY <= rect.bottom) {
+                    playSound('select');
+                    handleAnswerSelection(category);
+                }
+            });
+        }
+
+        // Navigation Flow
+        btnStartIntro.addEventListener('click', () => {
+            playSound('select');
+            startBgm();
+            modalStart.classList.add('hidden');
+            gameState.currentLevelIndex = 0;
+            gameState.currentQuestionIndex = 0;
+            gameState.score = 0;
+            gameState.combo = 1;
+            gameState.resultsLog = [];
+            showBriefingModal();
+        });
+
+        function showBriefingModal() {
+            const levelObj = levelsData[gameState.currentLevelIndex];
+            briefingIcon.innerText = "📖";
+            briefingLevelTag.innerText = `ด่านที่ ${levelObj.level} / 5`;
+            briefingTitle.innerText = levelObj.name;
+            briefingRule.innerText = levelObj.rule;
+            modalBriefing.classList.remove('hidden');
+        }
+
+        btnStartLevel.addEventListener('click', () => {
+            playSound('select');
+            modalBriefing.classList.add('hidden');
+            gameHud.classList.remove('hidden');
+            gameArena.classList.remove('hidden');
+            startQuestion();
+        });
+
+        function startQuestion() {
+            const levelObj = levelsData[gameState.currentLevelIndex];
+            const qObj = levelObj.questions[gameState.currentQuestionIndex];
+
+            hudStage.innerText = `D${levelObj.level} - ข้อ ${gameState.currentQuestionIndex + 1}/5`;
+            hudScore.innerText = gameState.score;
+            hudCombo.innerText = `x${gameState.combo}`;
+
+            qTitle.innerHTML = `${qObj.icon} เป้าหมาย: <span class="text-cyan-400">${qObj.targetName}</span>`;
+            qHint.innerText = `💡 คำใบ้: ${qObj.hint}`;
+
+            optionsContainer.innerHTML = '';
+            categoryOptions.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = `option-btn glass-panel p-6 rounded-2xl flex flex-col items-center justify-center space-y-2 bg-gradient-to-br ${opt.color} border shadow-xl hover:scale-105 transition-all cursor-pointer`;
+                btn.setAttribute('data-category', opt.key);
+                btn.innerHTML = `
+                    <span class="text-4xl">${opt.icon}</span>
+                    <span class="text-lg font-bold text-white">${opt.name}</span>
+                    <span class="text-xs text-slate-200">จ้องหรือคลิกเลือก (1 ครั้งเท่านั้น)</span>
+                `;
+                btn.addEventListener('click', () => {
+                    playSound('select');
+                    handleAnswerSelection(opt.key);
+                });
+                optionsContainer.appendChild(btn);
+            });
+
+            setTimeout(updateTargetRects, 100);
+
+            gameState.timer = 30; // 30 วินาทีต่อข้อ
+            hudTimer.innerText = `${gameState.timer}s`;
+            clearInterval(gameState.timerInterval);
+            gameState.timerInterval = setInterval(() => {
+                gameState.timer--;
+                hudTimer.innerText = `${gameState.timer}s`;
+                if (gameState.timer <= 0) {
+                    clearInterval(gameState.timerInterval);
+                    handleAnswerSelection('timeout');
+                }
+            }, 1000);
+
+            gameState.isGameRunning = true;
+        }
+
+        function handleAnswerSelection(selectedCategory) {
+            if (!gameState.isGameRunning) return;
+            clearInterval(gameState.timerInterval);
+            gameState.isGameRunning = false;
+
+            const levelObj = levelsData[gameState.currentLevelIndex];
+            const qObj = levelObj.questions[gameState.currentQuestionIndex];
+            const isCorrect = (selectedCategory === qObj.category);
+
+            gameState.resultsLog.push({
+                level: levelObj.level,
+                levelName: levelObj.name,
+                questionNo: gameState.currentQuestionIndex + 1,
+                targetName: qObj.targetName,
+                correct: isCorrect
+            });
+
+            if (isCorrect) {
+                playSound('correct');
+                feedbackIcon.innerText = "🎉";
+                feedbackTitle.innerText = "ตอบถูกต้อง!";
+                feedbackTitle.className = "text-2xl font-bold text-emerald-400 mb-2";
+                feedbackDesc.innerHTML = `คุณจำแนก <b class="text-white">${qObj.targetName}</b> ได้ถูกต้อง!<br><span class="text-xs text-slate-300 mt-1 block">${qObj.fact}</span>`;
+                gameState.score += 100 * gameState.combo;
+                gameState.combo++;
+            } else {
+                playSound('wrong');
+                feedbackIcon.innerText = "❌";
+                feedbackTitle.innerText = "ตอบไม่ถูกต้อง! (ไม่สามารถแก้ไขได้)";
+                feedbackTitle.className = "text-2xl font-bold text-rose-400 mb-2";
+                feedbackDesc.innerHTML = `<b class="text-white">${qObj.targetName}</b> ที่จริงแล้วอยู่ใน <b class="text-cyan-300">${qObj.categoryName}</b><br><span class="text-xs text-slate-300 mt-1 block">${qObj.fact}</span>`;
+                gameState.combo = 1;
+            }
+
+            hudScore.innerText = gameState.score;
+            feedbackOverlay.classList.remove('hidden');
+
+            // ตั้งเวลา 4 วินาทีเพื่อเปลี่ยนข้ออัตโนมัติ (ตามคำขอ)
+            clearTimeout(gameState.autoAdvanceTimeout);
+            gameState.autoAdvanceTimeout = setTimeout(() => {
+                feedbackOverlay.classList.add('hidden');
+                gameState.currentQuestionIndex++;
+                if (gameState.currentQuestionIndex < levelObj.questions.length) {
+                    startQuestion();
+                } else {
+                    gameState.currentLevelIndex++;
+                    gameState.currentQuestionIndex = 0;
+                    if (gameState.currentLevelIndex < levelsData.length) {
+                        showBriefingModal();
+                    } else {
+                        endGame();
+                    }
+                }
+            }, 4000);
+        }
+
+        function endGame() {
+            gameHud.classList.add('hidden');
+            gameArena.classList.add('hidden');
+            modalGameOver.classList.remove('hidden');
+
+            summaryStagesList.innerHTML = '';
+            let totalCorrect = 0;
+
+            levelsData.forEach((lvl, idx) => {
+                const lvlResults = gameState.resultsLog.filter(r => r.level === lvl.level);
+                const lvlCorrect = lvlResults.filter(r => r.correct).length;
+                totalCorrect += lvlCorrect;
+
+                const statusBadge = lvlCorrect >= 4 
+                    ? `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">ยอดเยี่ยม (${lvlCorrect}/5)</span>` 
+                    : lvlCorrect >= 3 
+                    ? `<span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-semibold border border-cyan-500/30">ผ่านเกณฑ์ (${lvlCorrect}/5)</span>`
+                    : `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 font-semibold border border-rose-500/30">ต้องทบทวน (${lvlCorrect}/5)</span>`;
+                
+                const div = document.createElement('div');
+                div.className = "flex justify-between items-center bg-slate-950/40 p-2.5 rounded-xl border border-white/5";
+                div.innerHTML = `
+                    <span class="text-slate-200 font-medium">${lvl.name}</span>
+                    ${statusBadge}
+                `;
+                summaryStagesList.appendChild(div);
+            });
+
+            finalScore.innerText = `${gameState.score} / 2500`;
+            let stars = "⭐";
+            let badge = "นักวิทยาศาสตร์ฝึกหัด";
+            if (totalCorrect >= 22) {
+                stars = "⭐⭐⭐";
+                badge = "ศาสตราจารย์ด้านชีววิทยาอัจฉริยะ";
+            } else if (totalCorrect >= 15) {
+                stars = "⭐⭐";
+                badge = "ผู้เชี่ยวชาญการจำแนกสิ่งมีชีวิต";
+            }
+            finalStars.innerText = stars;
+            finalBadge.innerText = badge;
+        }
+
+        btnRestartGame.addEventListener('click', () => {
+            playSound('select');
+            modalGameOver.classList.add('hidden');
+            modalStart.classList.remove('hidden');
+        });
+
+        window.addEventListener('load', () => {
+            initMediaPipe();
+        });
+    </script>
+</body>
+</html>
